@@ -1,4 +1,4 @@
-from flee import flee, spawning
+from flee import flee, spawning, demographics
 from flee.datamanager import handle_refugee_data, read_period
 from flee.datamanager import DataTable #DataTable.subtract_dates()
 from flee import InputGeography
@@ -40,6 +40,9 @@ if __name__ == "__main__":
   ig.ReadClosuresFromCSV("%s/closures.csv" % input_csv_directory)
 
   e,lm = ig.StoreInputGeographyInEcosystem(e)
+
+  if e.demographics_list:
+      demographics.init_location_demographic_attributes(e)
 
   if SimulationSettings.spawn_rules["read_from_agents_csv_file"] == True:
       ig.ReadAgentsFromCSV(e, "%s/agents.csv" % input_csv_directory)

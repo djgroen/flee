@@ -139,7 +139,7 @@ class Person(flee.Person):
         Returns:
             float: The score of the link.
         """
-        return float(self.e.scores[(link.endpoint.id * 2) + 1])
+        return float(Ecosystem.scores[(link.endpoint.id * self.e.scores_per_location) + 1])
 
 
 class Location(flee.Location):
@@ -371,7 +371,7 @@ class Link(flee.Link):
         Returns:
             float: The score of the link.
         """
-        return float(Ecosystem.scores[(self.endpoint.id * 2) + 1])
+        return float(Ecosystem.scores[(self.endpoint.id * self.endpoint.e.scores_per_location) + 1])
 
 
 
@@ -415,7 +415,9 @@ class Ecosystem(flee.Ecosystem):
             print("Creating Flee Ecosystem.", file=sys.stderr)
 
         self.cur_loc_id = 0
-        self.scores_per_location = 1
+        # Two base scores per location (local score and endpoint score), plus
+        # one score slot per demographic value.
+        self.scores_per_location = 2
 
         demographics.init_demographics(self)
         if SimulationSettings.move_rules["MatchCampReligion"] is True:
@@ -428,6 +430,10 @@ class Ecosystem(flee.Ecosystem):
             ethnicities = demographics.get_attribute_values("ethnicity")
             self.scores_per_location += len(ethnicities)
             self.demographics_list["ethnicity"] = ethnicities
+
+        # Reset the shared score array. The first location uses these initial
+        # slots; addLocation() extends the array for each subsequent location.
+        Ecosystem.scores = np.ones(self.scores_per_location)
 
         # Bring conflict zone management into FLEE.
         self.spawn_weights = np.array([])
@@ -819,14 +825,14 @@ class Ecosystem(flee.Ecosystem):
             for i, loc in enumerate(self.locations):
                 if i % self.mpi.size == self.mpi.rank:
                     loc.updateAllScores(time=self.time)
-            demographics.update_demographic_attributes(self)
+            demographics.update_demographic_attributes(self, parallel_mode=True)
 
         if self.parallel_mode == "classic":
             for loc in self.locations:
                 loc.time = self.time
                 loc.routes = {}
                 scoring.updateLocationScore(self.time, loc)
-                demographics.update_demographic_attributes(self)
+                demographics.update_demographic_attributes(self, parallel_mode=True)
 
         elif self.parallel_mode == "loc-par":
             # update scores in reverse order for efficiency.
@@ -843,7 +849,7 @@ class Ecosystem(flee.Ecosystem):
 
             for i in range(offset, offset + num_locs_on_this_rank):
                 self.locations[i].updateAllScores(time=self.time)
-            demographics.update_demographic_attributes(self)
+            demographics.update_demographic_attributes(self, parallel_mode=True)
 
             self.synchronize_locations(
                 start_loc_local=offset, end_loc_local=offset + num_locs_on_this_rank
@@ -961,7 +967,9 @@ class Ecosystem(flee.Ecosystem):
         # Enlarge the scores array in Ecosystem to reflect the new location.
         # Pflee only.
         if self.cur_loc_id > 0:
-            Ecosystem.scores = np.append(Ecosystem.scores, np.array([1.0, 1.0]))
+            Ecosystem.scores = np.append(
+                Ecosystem.scores, np.ones(self.scores_per_location)
+            )
         # print(len(Ecosystem.scores))
 
         loc = Location(

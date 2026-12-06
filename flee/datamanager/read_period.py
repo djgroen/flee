@@ -32,6 +32,8 @@ def read_sim_period(fname: str) -> Tuple[str, int]:
     with open(fname, encoding="utf-8") as csvfile:
         confl_reader = csv.reader(csvfile, delimiter=",")
         for row in confl_reader:
+            if not row:
+                continue
             if row[0].lower() == "startdate":
                 startdate = row[1]
             if row[0].lower() == "length":
