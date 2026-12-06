@@ -1,5 +1,5 @@
 from flee import pflee as flee
-from flee import spawning, demographics
+from flee import spawning, demographics, seeding
 from flee.datamanager import handle_refugee_data, read_period
 from flee.datamanager import DataTable #DataTable.subtract_dates()
 from flee import InputGeography
@@ -9,6 +9,10 @@ import sys
 from flee.SimulationSettings import SimulationSettings
 
 if __name__ == "__main__":
+
+  rank_seed = seeding.seed_rngs()
+  if rank_seed is not None:
+    print("FLEE_SEED RNG seed: {}".format(rank_seed), file=sys.stderr)
 
   start_date,end_time = read_period.read_sim_period("{}/sim_period.csv".format(sys.argv[1]))
 
