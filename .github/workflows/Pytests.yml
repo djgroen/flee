@@ -25,13 +25,13 @@ jobs:
           install-mpi: python3 -m pip install mpi4py mpich
         - os: ubuntu-24.04
           mpi: openmpi
-          install-mpi: sudo apt-get update && sudo apt-get install -y openmpi-bin libopenmpi-dev tree
+          install-mpi: sudo apt install -y openmpi-bin libopenmpi-dev tree
         - os: ubuntu-22.04
           mpi: mpich
           install-mpi: python3 -m pip install mpi4py mpich
         - os: ubuntu-22.04
           mpi: openmpi
-          install-mpi: sudo apt-get update && sudo apt-get install -y openmpi-bin libopenmpi-dev tree
+          install-mpi: sudo apt install -y openmpi-bin libopenmpi-dev tree
         # - os: macos-11
         #   mpi: mpich
         #   install-mpi: brew install mpich tree
@@ -92,9 +92,6 @@ jobs:
           export TMPDIR=/tmp
           export OMPI_MCA_btl=self,tcp
           export OMPI_MCA_btl_vader_backing_directory=/tmp
-          # MPICH's UCX netmod fails in MPI_Init on GitHub runners; use libfabric TCP instead.
-          export MPIR_CVAR_CH4_NETMOD=ofi
-          export FI_PROVIDER=tcp
           export FLEE_TYPE_CHECK=true
           export PYTHONPATH=/home/runner/work/flee/flee:$PYTHONPATH
 
