@@ -11,15 +11,28 @@ __demographics = {}
 def get_attribute_ratio(location, attr_name):
     """
     Summary:
-        Returns the ratio of the attribute value to the maximum value of the attribute in the location.
+        Returns the ratio of the attribute value to the total attribute value
+        for the demographic group that attr_name belongs to.
 
     Args:
         location (Location): Location object
-        attr_name (str): Attribute name
+        attr_name (str): Attribute value (e.g. "christian")
 
     Returns:
-        float: Ratio of attribute value to maximum attribute value in the location.
+        float: Ratio of the attribute value to the total for its group.
     """
+
+    # Prefer the group total when the demographic group is known. This works
+    # for camps too, where pop == 0 (capacity is used to scale the baseline).
+    for attribute, df in __demographics.items():
+        values = df[attribute].tolist()
+        if attr_name in values:
+            total = sum(
+                float(location.attributes.get(v, 0.0) or 0.0) for v in values
+            )
+            if total > 0:
+                return float(location.attributes.get(attr_name, 0.0) or 0.0) / total
+            return 0.0
 
     pop = location.pop
     if float(location.pop) < 1.0:
@@ -30,6 +43,67 @@ def get_attribute_ratio(location, attr_name):
         sys.exit()
 
     return float(location.attributes[attr_name]) / pop
+
+
+def _get_static_share(location_name, attribute, value):
+    """
+    Summary:
+        Returns the static share of a demographic value for a location, based
+        on the demographics_<attribute>.csv file. Falls back to Default.
+
+    Args:
+        location_name (str): Location name.
+        attribute (str): Demographic attribute name (e.g. "religion").
+        value (str): Demographic value (e.g. "christian").
+
+    Returns:
+        float: Share between 0 and 1.
+    """
+    df = __demographics.get(attribute)
+    if df is None:
+        return 0.0
+
+    column = location_name if location_name in df.columns else "Default"
+    weights = pd.to_numeric(df[column], errors="coerce").fillna(0.0)
+    total = float(weights.sum())
+    if total <= 0.0 and column != "Default":
+        column = "Default"
+        weights = pd.to_numeric(df[column], errors="coerce").fillna(0.0)
+        total = float(weights.sum())
+    if total <= 0.0:
+        return 0.0
+
+    rows = df[df[attribute] == value]
+    if rows.empty:
+        return 0.0
+    weight = pd.to_numeric(rows.iloc[0][column], errors="coerce")
+    if pd.isnull(weight):
+        return 0.0
+    return float(weight) / total
+
+
+def _location_scale(location):
+    """Scale used to turn a share into a population-like count."""
+    pop = float(getattr(location, "pop", 0.0) or 0.0)
+    if pop >= 1.0:
+        return pop
+    capacity = float(getattr(location, "capacity", 0.0) or 0.0)
+    return capacity if capacity >= 1.0 else 1.0
+
+
+def init_location_demographic_attributes(e):
+    """
+    Summary:
+        Seeds each location's demographic attributes with static shares from
+        the demographics files, scaled to the location's population/capacity.
+    """
+    for l in e.locations:
+        scale = _location_scale(l)
+        for attribute, values in e.demographics_list.items():
+            for value in values:
+                l.attributes[value] = (
+                    _get_static_share(l.name, attribute, value) * scale
+                )
 
 
 def _read_demographic_csv(e, csvname):
@@ -119,7 +193,8 @@ def _draw_sample(e, loc, attribute):
   #print(__demographics[attribute], file=sys.stderr)
   #print(__demographics[attribute].iloc[0]['Default'], file=sys.stderr)
   if attribute in __demographics:
-    if loc.name in __demographics[attribute].columns:
+    if (loc.name in __demographics[attribute].columns
+        and __demographics[attribute][loc.name].sum() > 0):
       a = __demographics[attribute].sample(n=1,weights=loc.name)
     else:
       a = __demographics[attribute].sample(n=1,weights='Default')
@@ -151,11 +226,19 @@ def update_locations_demographic_attributes(e, parallel_mode=False):
     #Gather and sum all scores and copy them to location attribute values
 
     if parallel_mode:
+        scores = type(e).scores
+        base_offset = e.scores_per_location - sum(
+            len(values) for values in e.demographics_list.values()
+        )
         for l in e.locations:
-            i = 0
+            scale = _location_scale(l)
+            i = base_offset
             for attr_name in e.demographics_list:
                 for v in e.demographics_list[attr_name]:
-                    l.attributes[v] = Ecosystem.scores[self.id * self.e.scores_per_location + i]
+                    l.attributes[v] = (
+                        _get_static_share(l.name, attr_name, v) * scale
+                        + scores[l.id * e.scores_per_location + i]
+                    )
                     i += 1
 
     else:
@@ -164,18 +247,24 @@ def update_locations_demographic_attributes(e, parallel_mode=False):
 
 def update_demographic_attributes(e, parallel_mode=False):
 
-    # Reset the values of all the demographic attributes to 0.
+    # Reset the values of all the demographic attributes to the static
+    # baseline (or 0 if no static demographic file is available).
     for l in e.locations:
+        scale = _location_scale(l)
         for attr_name in e.demographics_list:
             for v in e.demographics_list[attr_name]:
-                l.attributes[v] = 0
+                l.attributes[v] = _get_static_share(l.name, attr_name, v) * scale
 
     # Collect all the attributes
     if parallel_mode:
-        num_demographic_values = e.scores_per_location - 1
+        scores = type(e).scores
+        base_offset = e.scores_per_location - sum(
+            len(values) for values in e.demographics_list.values()
+        )
+        num_demographic_values = e.scores_per_location - base_offset
         for l in e.locations:
             for i in range(num_demographic_values):
-                Ecosystem.scores[self.id * self.e.scores_per_location + i] = 0
+                scores[l.id * e.scores_per_location + base_offset + i] = 0
 
         for a in e.agents:
             attribute_offset = 0
@@ -186,7 +275,12 @@ def update_demographic_attributes(e, parallel_mode=False):
                     if agent_attribute_value == v:
                         break
                     val_index += 1
-                Ecosystem.scores[self.id * self.e.scores_per_location + attribute_offset + val_index] += 1
+                scores[
+                    a.location.id * e.scores_per_location
+                    + base_offset
+                    + attribute_offset
+                    + val_index
+                ] += 1
                 attribute_offset += len(e.demographics_list[attribute_name])
         
     else:

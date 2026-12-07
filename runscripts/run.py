@@ -1,4 +1,4 @@
-from flee import flee, spawning
+from flee import flee, spawning, demographics, seeding
 from flee.datamanager import handle_refugee_data, read_period
 from flee.datamanager import DataTable #DataTable.subtract_dates()
 from flee import InputGeography
@@ -8,6 +8,10 @@ import sys
 from flee.SimulationSettings import SimulationSettings
 
 if __name__ == "__main__":
+
+  rank_seed = seeding.seed_rngs()
+  if rank_seed is not None:
+    print("FLEE_SEED RNG seed: {}".format(rank_seed), file=sys.stderr)
 
   start_date,end_time = read_period.read_sim_period("{}/sim_period.csv".format(sys.argv[1]))
 
@@ -40,6 +44,9 @@ if __name__ == "__main__":
   ig.ReadClosuresFromCSV("%s/closures.csv" % input_csv_directory)
 
   e,lm = ig.StoreInputGeographyInEcosystem(e)
+
+  if e.demographics_list:
+      demographics.init_location_demographic_attributes(e)
 
   if SimulationSettings.spawn_rules["read_from_agents_csv_file"] == True:
       ig.ReadAgentsFromCSV(e, "%s/agents.csv" % input_csv_directory)
